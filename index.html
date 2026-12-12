@@ -1,0 +1,1258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Talking Quiz</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Playfair+Display:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  body { font-family: Inter, system-ui, sans-serif; background:#0f1424; color:#e8e6df; }
+  .serif { font-family: 'Playfair Display', Georgia, serif; }
+  .card { background:#161c30; border:1px solid #262e48; border-radius:16px; }
+  .btn { border-radius:999px; padding:.7rem 1.4rem; font-weight:500; transition:.15s; }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+  .btn-gold { background:#c9a96e; color:#0f1424; }
+  .btn-gold:hover:not(:disabled) { background:#d8bb85; }
+  .btn-ghost { border:1px solid #39425f; color:#e8e6df; }
+  .btn-ghost:hover:not(:disabled) { background:#1e2540; }
+  input[type=text], select { background:#0f1424; border:1px solid #2c3552; border-radius:10px; padding:.6rem .8rem; color:#e8e6df; }
+  input[type=checkbox] { accent-color:#c9a96e; width:16px; height:16px; }
+  input[type=range] { accent-color:#c9a96e; }
+  .pulse { animation: pulse 1.2s infinite; }
+  @keyframes pulse { 0%{box-shadow:0 0 0 0 rgba(201,169,110,.6)} 70%{box-shadow:0 0 0 18px rgba(201,169,110,0)} 100%{box-shadow:0 0 0 0 rgba(201,169,110,0)} }
+  .drop.over { border-color:#c9a96e; background:#1a2038; }
+</style>
+</head>
+<body class="min-h-screen">
+<div class="max-w-3xl mx-auto px-4 py-10">
+
+  <header class="mb-8 text-center">
+    <h1 class="serif text-4xl text-[#c9a96e]">Talking Quiz</h1>
+    <p class="text-sm text-[#9aa0b4] mt-2">Upload your files, answer out loud, and I'll tell you if you're right and why.</p>
+    <p class="text-xs text-[#8fd19e] mt-1">100% free · everything runs in your browser</p>
+  </header>
+
+  <!-- SETUP -->
+  <section id="setup" class="space-y-5">
+    <div class="card p-5">
+      <h2 class="font-semibold mb-3">1. Upload files</h2>
+      <label id="drop" class="drop block border-2 border-dashed border-[#2c3552] rounded-xl p-8 text-center cursor-pointer">
+        <input id="fileInput" type="file" multiple accept=".txt,.md,.pdf,.docx,.pptx,.csv" class="hidden" />
+        <div class="text-[#c9a96e] text-lg">Drop files here or click to choose</div>
+        <div class="text-xs text-[#9aa0b4] mt-1">PowerPoint (.pptx), PDF, Word (.docx), TXT, Markdown, CSV</div>
+      </label>
+      <ul id="fileList" class="mt-3 text-sm space-y-1"></ul>
+      <p class="text-xs text-[#8fd19e] mt-3">Your files are remembered, so next time they'll already be here. Add more anytime, or tap "remove" to take one out.</p>
+      <p class="text-xs text-[#9aa0b4] mt-1">Tip: files with <b>Q: / A:</b> lines or <b>Term: definition</b> lines give the best questions.</p>
+    </div>
+
+    <div class="card p-5 text-sm space-y-4">
+      <h2 class="font-semibold">2. Settings</h2>
+      <div>
+        <div class="mb-2">Question types</div>
+        <div class="grid sm:grid-cols-2 gap-2">
+          <label class="flex items-center gap-2"><input type="checkbox" id="tMC" checked> Multiple choice from my slides</label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="tQA" checked> Questions &amp; answers from my file</label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="tWhat" checked> "What is…?" questions</label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="tTF" checked> True or false</label>
+          <label class="flex items-center gap-2"><input type="checkbox" id="tCloze" checked> Fill in the blank</label>
+        </div>
+      </div>
+      <div class="grid sm:grid-cols-2 gap-4">
+        <label class="flex flex-col gap-1">Number of questions
+          <select id="numQ"><option>5</option><option selected>10</option><option>15</option><option>20</option><option>30</option></select>
+        </label>
+        <label class="flex flex-col gap-1">Voice <span class="text-xs text-[#9aa0b4]">★ = natural-sounding</span>
+          <div class="flex gap-2"><select id="voice" class="flex-1 min-w-0"></select><button id="testVoice" type="button" class="btn btn-ghost text-xs px-3 py-1">▶ Test</button></div>
+        </label>
+        <label class="flex flex-col gap-1">Tone
+          <select id="tone">
+            <option value="direct">🙂 Chill friend</option>
+            <option value="cartoon">🐣 Cute cartoon</option>
+            <option value="friendly">😊 Friendly buddy</option>
+            <option value="calm">🧘 Calm teacher</option>
+            <option value="hype">🔥 Hype coach</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1">What should I call you?
+          <input id="name" type="text" placeholder="Your name (optional)" />
+        </label>
+        <label class="flex flex-col gap-1">Speaking speed <span id="rateVal" class="text-xs text-[#9aa0b4]"></span>
+          <input id="rate" type="range" min="0.6" max="1.5" step="0.05" value="1" />
+        </label>
+        <div class="flex flex-col gap-2 sm:mt-1">
+          <label class="flex items-center gap-2"><input id="readQ" type="checkbox" /> Read questions out loud (off = I read them myself)</label>
+          <label class="flex items-center gap-2"><input id="autoListen" type="checkbox" checked /> Listen automatically for my answer</label>
+          <label class="flex items-center gap-2"><input id="handsFree" type="checkbox" checked /> Hands-free: go to the next question by itself</label>
+          <label class="flex items-center gap-2"><input id="sfx" type="checkbox" checked /> Fun sound effects (ding! womp womp!)</label>
+        </div>
+      </div>
+      <div id="voiceWarn" class="hidden text-xs rounded-lg border border-[#c9a96e]/40 bg-[#c9a96e]/10 p-3 leading-relaxed">
+        <b class="text-[#c9a96e]">You're using a basic computer voice.</b> For a human-sounding one (free):
+        <b>System Settings → Accessibility → Spoken Content → System voice → Manage Voices…</b> → under English, download
+        <b>Ava (Premium)</b> or <b>Zoe (Premium)</b>. Then quit and reopen Chrome — the app switches to it automatically.
+      </div>
+    </div>
+
+    <div id="setupMsg" class="text-sm text-[#e8a0a0] hidden"></div>
+    <div class="text-center">
+      <button id="startBtn" class="btn btn-gold text-lg px-8" disabled>Start quiz</button>
+    </div>
+  </section>
+
+  <!-- QUIZ -->
+  <section id="quiz" class="hidden space-y-5">
+    <div class="flex justify-between text-sm text-[#9aa0b4]">
+      <span id="progress"></span>
+      <span>Score: <span id="score" class="text-[#c9a96e] font-semibold">0</span></span>
+    </div>
+
+    <div class="card p-6">
+      <div id="qType" class="text-xs uppercase tracking-widest text-[#9aa0b4] mb-2">Question</div>
+      <p id="questionText" class="serif text-2xl leading-snug"></p>
+      <div id="choices" class="hidden mt-4 space-y-2"></div>
+      <button id="repeatBtn" class="text-xs text-[#c9a96e] mt-3 hover:underline">🔊 Repeat question</button>
+    </div>
+
+    <div class="card p-6 text-center">
+      <button id="micBtn" class="w-20 h-20 rounded-full bg-[#c9a96e] text-[#0f1424] text-3xl mx-auto flex items-center justify-center" title="Tap to answer">🎤</button>
+      <div id="micStatus" class="text-sm text-[#9aa0b4] mt-3">Tap the mic and say your answer</div>
+      <p id="heard" class="mt-3 text-lg italic min-h-[1.75rem]"></p>
+      <div id="tfButtons" class="hidden flex gap-3 justify-center mt-2">
+        <button class="tf btn btn-ghost" data-v="true">True</button>
+        <button class="tf btn btn-ghost" data-v="false">False</button>
+      </div>
+      <div class="flex gap-2 mt-4">
+        <input id="typed" type="text" placeholder="…or type your answer" class="flex-1" />
+        <button id="submitTyped" class="btn btn-ghost text-sm">Submit</button>
+      </div>
+      <div class="flex gap-4 justify-center mt-3 text-xs">
+        <button id="revealBtn" class="text-[#c9a96e] hover:underline">Show me the answer</button>
+      </div>
+      <div class="text-xs text-[#9aa0b4] mt-2">You can also say "repeat", "read the choices", "skip", "what's my score" or "pause".<br>After each answer, say "why" for an explanation or "next" to keep going.</div>
+    </div>
+
+    <div id="feedback" class="card p-6 hidden">
+      <div id="verdict" class="font-semibold text-lg mb-2"></div>
+      <p id="feedbackText" class="leading-relaxed"></p>
+      <div class="flex justify-between items-center mt-4">
+        <button id="overrideBtn" class="text-xs text-[#9aa0b4] hover:underline">I was actually right</button>
+        <div class="flex gap-2">
+          <button id="whyBtn" class="btn btn-ghost">Why? 🤔</button>
+          <button id="nextBtn" class="btn btn-gold">Next question →</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="text-center">
+      <button id="quitBtn" class="text-xs text-[#9aa0b4] hover:underline">End quiz</button>
+    </div>
+  </section>
+
+  <!-- RESULTS -->
+  <section id="results" class="hidden card p-6 space-y-4">
+    <h2 class="serif text-3xl text-[#c9a96e]">Quiz complete</h2>
+    <p id="finalScore" class="text-lg"></p>
+    <ul id="review" class="space-y-3 text-sm"></ul>
+    <div class="flex gap-3 flex-wrap">
+      <button id="againBtn" class="btn btn-gold">New questions, same files</button>
+      <button id="retryWrongBtn" class="btn btn-ghost">Retry the ones I missed</button>
+      <button id="homeBtn" class="btn btn-ghost">Change files</button>
+    </div>
+  </section>
+
+  <div id="loading" class="hidden fixed inset-0 bg-[#0f1424]/80 flex items-center justify-center z-50">
+    <div class="card px-8 py-6 text-center"><div class="text-[#c9a96e] serif text-xl" id="loadingText">Reading your files…</div></div>
+  </div>
+</div>
+
+<!-- Question engine: pure functions, no network -->
+<script id="engine">
+const Engine = (() => {
+  const STOP = new Set(("a an the and or but if then so of to in on at by for with from into onto over under about above after again against " +
+    "because before being below between both could does doing during each further having here hers herself himself itself just more most " +
+    "other ought ours ourselves same should some such than that their theirs them themselves there these they this those through until very " +
+    "were what when where which while would your yours yourself also will shall might must been have has had is are was be it its as not no " +
+    "can may our we you he she his her him who whom whose how why all any many much one two also only own out up down off too use used using " +
+    "like make made get got way well even still yet ever every").split(" "));
+  const PRONOUN_START = /^(it|this|that|these|those|there|here|he|she|they|we|you|i|what|which|who|one|each|all|some|many|most|such|its|their|his|her|our|my|your|another|other|both|either|neither|none|so|but|and|or|if|when|while|because)\b/i;
+  const BAD_TERM = /^(step|chapter|part|section|page|day|week|note|notes|example|source|tip|q|a|question|answer|date|time|from|to|subject|re|cc|figure|table|http|https|www)\b/i;
+
+  const shuffle = a => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const clean = s => s.replace(/\s+/g, " ").replace(/^[\s\-•*▪●◦\d.)]+(?=[A-Za-z])/, "").trim();
+  const stripEnd = s => s.replace(/[\s.;:,!]+$/, "");
+  const wc = s => s.split(/\s+/).filter(Boolean).length;
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+
+  function stem(w) {
+    w = w.toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (w.length > 5) w = w.replace(/(ingly|edly|ing|ed|es|ly|s)$/, "");
+    else if (w.length > 3) w = w.replace(/s$/, "");
+    return w;
+  }
+  const keyWords = s => [...new Set((s.toLowerCase().match(/[a-z0-9][a-z0-9'’-]*/g) || [])
+    .filter(w => !STOP.has(w) && (w.length >= 3 || /\d/.test(w))).map(stem))];
+
+  function similarity(a, b) {
+    if (!a || !b) return 0;
+    const m = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) m[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+      m[i][j] = Math.min(m[i-1][j] + 1, m[i][j-1] + 1, m[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    return 1 - m[a.length][b.length] / Math.max(a.length, b.length);
+  }
+  const close = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && similarity(a, b) >= 0.75);
+
+  /* ----- text prep ----- */
+  function lines(text) { return text.replace(/\r/g, "").split("\n").map(l => l.trim()).filter(Boolean); }
+  function sentences(text) {
+    // re-join lines that were wrapped mid-sentence (common in PDFs)
+    // also joins slide-style definitions: "Felony\n- is an act…" → "Felony is an act…"
+    const joined = text.replace(/\r/g, "").replace(/([^\n.!?:])[ \t]*\n[ \t]*(?:[-–—][ \t]*)?(?=[a-z(])/g, "$1 ");
+    const out = [];
+    for (const l of lines(joined)) {
+      if (/^(q(uestion)?|a(nswer)?)\s*\d*\s*[:.)-]/i.test(l)) continue;
+      for (const s of l.split(/(?<=[.!?])\s+(?=["“(]?[A-Z0-9])/)) {
+        const c = clean(s);
+        const n = wc(c);
+        if (n >= 6 && n <= 40 && /[a-z]/.test(c) && !/https?:|www\.|@/.test(c)) out.push(c);
+      }
+    }
+    return [...new Set(out)];
+  }
+
+  /* ----- 1. explicit Q&A written in the file ----- */
+  function explicitQA(text) {
+    // keep blank lines: a blank line ends an answer
+    const L = text.replace(/\r/g, "").split("\n").map(l => l.trim()), out = [];
+    const isQ = l => /^(q(uestion)?\s*\d*\s*[:.)-])\s*/i.test(l);
+    const isA = l => /^(a(nswer)?\s*\d*\s*[:.)-])\s*/i.test(l);
+    const strip = l => l.replace(/^(q(uestion)?|a(nswer)?)\s*\d*\s*[:.)-]\s*/i, "").trim();
+    for (let i = 0; i < L.length; i++) {
+      let q = null;
+      if (isQ(L[i])) q = strip(L[i]);
+      else if (/\?$/.test(L[i]) && wc(L[i]) >= 3 && L[i + 1] && !/\?$/.test(L[i + 1])) q = clean(L[i]);
+      if (!q) continue;
+      let j = i + 1;
+      while (j < L.length && !L[j]) j++;            // skip blanks between Q and A
+      if (j >= L.length || isQ(L[j]) || /\?$/.test(L[j])) continue;
+      const ans = [isA(L[j]) ? strip(L[j]) : L[j]];
+      j++;
+      // continuation lines: only until a blank line, the next question, or a new labelled line
+      while (j < L.length && L[j] && !isQ(L[j]) && !isA(L[j]) && !/\?$/.test(L[j]) && !/^[^:]{1,60}:\s/.test(L[j]) && ans.length < 4) ans.push(L[j++]);
+      const a = stripEnd(ans.join(" "));
+      if (a && wc(a) <= 60) { out.push({ type: "qa", question: q, answer: a, source: a }); i = j - 1; }
+    }
+    return out;
+  }
+
+  /* ----- 2. "What is…" from glossary lines and definition sentences ----- */
+  function glossary(text) {
+    const out = [];
+    for (const l of lines(text)) {
+      const m = l.match(/^(?:[-•*▪●◦]\s*)?([A-Za-z][\w '’()\/&.-]{1,60}?)\s*(?::|–|—|\s-\s|=)\s*(.{8,400})$/);
+      if (!m) continue;
+      const term = clean(m[1]), def = stripEnd(m[2]);
+      if (wc(term) > 6 || BAD_TERM.test(term) || /^\d/.test(def) && wc(def) < 3 || wc(def) < 2) continue;
+      out.push({ type: "what", question: `What is ${term}?`, answer: def, source: clean(l) });
+    }
+    return out;
+  }
+  function definitions(sents) {
+    const out = [];
+    const re = /^((?:the |a |an )?[A-Za-z][\w'’-]*(?: [\w'’()-]+){0,4}?)\s+(is defined as|refers to|is called|is known as|means|is|are|was|were)\s+(.+)$/i;
+    for (const s of sents) {
+      const m = stripEnd(s).match(re);
+      if (!m) continue;
+      let [, subj, verb, pred] = m;
+      if (PRONOUN_START.test(subj) || wc(pred) < 3 || wc(pred) > 30) continue;
+      if (/^(not|also|often|usually|used|made|located|found|based|given|done|seen|able|likely|important|necessary|possible|that|very|too|being|going)\b/i.test(pred)) continue;
+      const subjQ = subj.replace(/^(The|A|An) /, w => w.toLowerCase());
+      const v = verb.toLowerCase();
+      const q = v === "means" ? `What does ${subjQ} mean?`
+        : v === "refers to" ? `What does ${subjQ} refer to?`
+        : v === "is defined as" ? `How is ${subjQ} defined?`
+        : v === "is called" || v === "is known as" ? `What is ${subjQ} ${v.split(" ")[1]}?`
+        : `What ${v} ${subjQ}?`;
+      out.push({ type: "what", question: cap(q), answer: pred, source: s });
+    }
+    return out;
+  }
+
+  /* ----- 3. true / false ----- */
+  function trueFalse(sents) {
+    // full names only (2-3 capitalised words, not part of a hyphenated name), e.g. "Ansel Adams"
+    const nameRe = /(?<![\w-])([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){1,2})(?![\w-])/g;
+    // A name is only swapped for one that appeared in the same kind of slot:
+    // "in/at/from X" = place, start of sentence = who did it, after "with/by/and" = person, else other.
+    const kindOf = (s, i) => {
+      const before = s.slice(0, i);
+      if (/\b(in|at|from|near|across|throughout)\s+(the\s+)?$/i.test(before)) return "place";
+      if (!before.trim()) return "subject";
+      if (/\b(with|by|and|alongside|named)\s+$/i.test(before)) return "person";
+      return "other";
+    };
+    const findNames = s => [...s.matchAll(nameRe)].map(m => ({ name: m[1], kind: kindOf(s, m.index) }));
+    const pool = { place: new Set(), subject: new Set(), person: new Set(), other: new Set() };
+    sents.forEach(s => findNames(s).forEach(({ name, kind }) => pool[kind].add(name)));
+    // people can appear as subjects or after "with/by"; let those two share names
+    const people = new Set([...pool.subject, ...pool.person].filter(n => !pool.place.has(n) && !pool.other.has(n)));
+    const out = [];
+    for (const s of sents) {
+      if (wc(s) > 30) continue;
+      const nums = s.match(/\b\d{1,4}(?:[.,]\d+)?\b/g) || [];
+      const found = findNames(s);
+      const isTrue = Math.random() < 0.5;
+      if (isTrue && (nums.length || found.length)) {
+        out.push({ type: "tf", question: `True or false: ${s}`, answer: true, source: s });
+        continue;
+      }
+      let changed = null;
+      for (const { name, kind } of shuffle(found)) {
+        const group = kind === "subject" || kind === "person" ? people : pool[kind];
+        const others = [...group].filter(p => p !== name && !s.includes(p));
+        if (others.length) { changed = s.replace(name, others[Math.floor(Math.random() * others.length)]); break; }
+      }
+      if (!changed && nums.length) {
+        const orig = nums[Math.floor(Math.random() * nums.length)];
+        const n = parseFloat(orig.replace(",", "."));
+        let alt;
+        if (/^\d{4}$/.test(orig) && n >= 1000 && n <= 2100) alt = n + (Math.random() < .5 ? -1 : 1) * (2 + Math.floor(Math.random() * 12));
+        else if (n <= 12 && Number.isInteger(n)) alt = n + (n > 2 && Math.random() < .5 ? -1 : 1) * (1 + Math.floor(Math.random() * 2));
+        else alt = Math.round(n * (Math.random() < .5 ? 0.5 + Math.random() * 0.3 : 1.3 + Math.random() * 0.7));
+        if (alt !== n && alt >= 0) changed = s.replace(new RegExp(`\\b${orig.replace(/[.,]/g, "\\$&")}\\b`), String(alt));
+      }
+      if (changed && changed !== s) out.push({ type: "tf", question: `True or false: ${changed}`, answer: false, source: s });
+    }
+    return out;
+  }
+
+  /* ----- 4. fill in the blank ----- */
+  function cloze(sents) {
+    const out = [];
+    for (const s of sents) {
+      if (wc(s) > 32) continue;
+      const words = s.match(/[A-Za-z0-9][A-Za-z0-9'’-]*/g) || [];
+      const cands = words.slice(1).filter(w => (w.length >= 5 && !STOP.has(w.toLowerCase())) || /^\d{2,}$/.test(w));
+      if (!cands.length) continue;
+      const score = w => w.length + (/^[A-Z]/.test(w) ? 5 : 0) + (/\d/.test(w) ? 6 : 0);
+      cands.sort((a, b) => score(b) - score(a));
+      const key = cands[0];
+      const blanked = s.replace(new RegExp(`\\b${key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`), "_____");
+      out.push({ type: "cloze", question: blanked, answer: key, source: s });
+    }
+    return out;
+  }
+
+  /* ----- PowerPoint: slide XML → plain text + multiple-choice questions ----- */
+  // Review decks often show a question slide, then the same slide with the right choice
+  // coloured/bolded. The choice styled differently from the other choices is the answer.
+  function decodeXml(s) {
+    return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+      .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+      .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&amp;/g, "&");
+  }
+  function parseSlide(xml) {
+    const paras = [];
+    for (const p of xml.match(/<a:p\b[^>]*>[\s\S]*?<\/a:p>/g) || []) {
+      const runs = [];
+      for (const r of p.match(/<a:r>[\s\S]*?<\/a:r>/g) || []) {
+        const t = decodeXml((r.match(/<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/) || [, ""])[1]);
+        const rPr = (r.match(/<a:rPr[\s\S]*?(?:\/>|<\/a:rPr>)/) || [""])[0];
+        const style = [
+          ...(rPr.match(/(?:srgbClr|schemeClr) val="(\w+)"/g) || []),
+          / b="1"/.test(rPr) ? "bold" : "", / u="(?!none)\w+"/.test(rPr) ? "underline" : "",
+          /<a:highlight/.test(rPr) ? "highlight" : "",
+        ].join("|");
+        runs.push({ t, style });
+      }
+      const text = runs.map(r => r.t).join("").replace(/\s+/g, " ").trim();
+      if (text) paras.push({ text, runs });
+    }
+    return paras;
+  }
+  function parsePptx(slideXmls) {
+    const textParts = [], byKey = new Map();
+    for (const xml of slideXmls) {
+      const paras = parseSlide(xml);
+      const first = paras.findIndex(p => /^[aA][.)]\s*\S/.test(p.text));
+      const choices = [];
+      if (first > 0) {
+        for (let i = first; i < paras.length; i++) {
+          const m = paras[i].text.match(/^([a-fA-F])[.)]\s*(.+)$/);
+          // letters are re-assigned by position, so a mislabelled choice ("d." twice) still counts
+          if (!m || choices.length >= 6) break;
+          // style of the choice's own words (ignore the "a." label run)
+          const fp = paras[i].runs.filter(r => r.t.trim() && !/^\s*[a-fA-F][.)]\s*$/.test(r.t)).map(r => r.style);
+          choices.push({ text: m[2].trim(), fp: [...new Set(fp)].sort().join("/") });
+        }
+      }
+      if (choices.length < 2) { textParts.push(paras.map(p => p.text).join("\n")); continue; }
+
+      const question = paras.slice(0, first).map(p => p.text).join(" ").trim();
+      const counts = {};
+      choices.forEach(c => counts[c.fp] = (counts[c.fp] || 0) + 1);
+      const odd = choices.map((c, i) => counts[c.fp] === 1 ? i : -1).filter(i => i >= 0);
+      const answer = choices.length >= 3 && odd.length === 1 ? odd[0] : choices.length === 2 && odd.length === 2 ? -1 : -1;
+
+      const key = (question + "|" + choices.length).toLowerCase().replace(/[^a-z0-9|]/g, "");
+      const entry = byKey.get(key) || { type: "mc", question, choices: choices.map(c => c.text), answer: -1, source: question };
+      if (answer >= 0 && entry.answer < 0) { entry.answer = answer; entry.detail = choices[answer].text; }
+      byKey.set(key, entry);
+    }
+    const mcqs = [...byKey.values()].filter(q => q.answer >= 0 && q.question);
+    return { text: textParts.filter(Boolean).join("\n\n"), mcqs };
+  }
+
+  function generate(docs, n, types) {
+    const text = docs.map(d => d.text).join("\n\n");
+    const sents = shuffle(sentences(text));
+    const used = new Set();
+    const take = list => list.filter(q => { const k = q.source.toLowerCase(); if (used.has(k)) return false; used.add(k); return true; });
+
+    const mc = types.mc ? take(shuffle(docs.flatMap(d => d.mcqs || []))) : [];
+    const qa = shuffle([...mc, ...(types.qa ? take(shuffle(explicitQA(text))) : [])]);
+    const what = types.what ? take(shuffle([...glossary(text), ...definitions(sents)])) : [];
+    const free = sents.filter(s => !used.has(s.toLowerCase()));
+    const tf = types.tf ? take(trueFalse(free.slice(0, 400))) : [];
+    const cl = types.cloze ? take(cloze(sents.filter(s => !used.has(s.toLowerCase())).slice(0, 400))) : [];
+
+    // file's own Q&A first, then rotate through the other kinds for variety
+    const result = qa.slice(0, n);
+    const buckets = [what, tf, cl].filter(b => b.length);
+    while (result.length < n && buckets.some(b => b.length))
+      for (const b of buckets) if (b.length && result.length < n) result.push(b.shift());
+    return shuffle(result);
+  }
+
+  /* ----- grading ----- */
+  // speech recognition often hears a lone letter as a word
+  const LETTER_SOUNDS = {
+    a: ["a", "ay", "eh", "hey", "ei", "aye"], b: ["b", "be", "bee", "bea", "bi"], c: ["c", "see", "sea", "si", "cee", "she"],
+    d: ["d", "dee", "di", "de", "the"], e: ["e", "ee", "eee", "he"], f: ["f", "ef", "eff", "if"],
+  };
+  const letterName = i => "ABCDEF"[i];
+  function pickChoice(q, said) {
+    let s = said.toLowerCase().replace(/[.,!?'"]/g, "").replace(/\s+/g, " ").trim();
+    s = s.replace(/^(i think|i guess|maybe|my answer is|the answer is|answer|it is|its|it's|is)\s+/, "")
+         .replace(/^(letter|option|choice|number)\s+/, "").trim();
+    for (const [i, L] of "abcdef".slice(0, q.choices.length).split("").entries())
+      if (LETTER_SOUNDS[L].includes(s)) return i;
+    // otherwise match the words of a choice
+    const got = keyWords(said);
+    const scores = q.choices.map(c => {
+      const want = keyWords(c);
+      if (!want.length) return 0;
+      return want.filter(k => got.some(w => close(w, k))).length / want.length;
+    });
+    const best = Math.max(...scores);
+    if (best >= 0.5 && scores.filter(x => x === best).length === 1) return scores.indexOf(best);
+    return -1;
+  }
+
+  function grade(q, said) {
+    const s = said.toLowerCase();
+    if (q.type === "mc") {
+      const i = pickChoice(q, said);
+      if (i < 0) return { verdict: "retry", feedback: "Please say the letter, like A or B, or say the answer." };
+      const right = `${letterName(q.answer)}, ${q.detail || q.choices[q.answer]}`;
+      return i === q.answer
+        ? { verdict: "correct", picked: i, feedback: `Correct! The answer is ${right}.` }
+        : { verdict: "wrong", picked: i, feedback: `Not quite. You said ${letterName(i)}. The answer is ${right}.` };
+    }
+    if (q.type === "tf") {
+      const saysFalse = /\b(false|wrong|incorrect|untrue|nope|no)\b|\bnot (true|correct|right)\b/.test(s);
+      const saysTrue = /\b(true|yes|yeah|yep|correct|right)\b/.test(s);
+      if (!saysFalse && !saysTrue) return { verdict: "retry", feedback: "Please say true or false." };
+      const guess = saysFalse ? false : true;
+      if (guess === q.answer)
+        return { verdict: "correct", feedback: q.answer ? "Correct, that's true!" : `Correct, that's false! The right version is: ${q.source}` };
+      return { verdict: "wrong", feedback: q.answer ? "Not quite. That statement is actually true." : `Not quite, that's false. The right version is: ${q.source}` };
+    }
+
+    const answer = String(q.answer);
+    const want = keyWords(answer);
+    const got = keyWords(said);
+    if (!got.length) return { verdict: "retry", feedback: "I didn't catch an answer. Try again." };
+
+    if (q.type === "cloze" || want.length <= 1) {
+      const target = want[0] || stem(answer);
+      const ok = got.some(w => close(w, target)) || similarity(stem(said), target) >= 0.75;
+      return ok ? { verdict: "correct", feedback: `Correct! The answer is ${answer}.` }
+                : { verdict: "wrong", feedback: `Not quite. The answer is ${answer}.` + (q.type === "cloze" ? ` The full sentence is: ${q.source}` : "") };
+    }
+
+    const hit = want.filter(k => got.some(w => close(w, k) || (k.length >= 6 && w.length >= 6 && k.slice(0, 5) === w.slice(0, 5))));
+    const ratio = hit.length / want.length;
+    if (ratio >= 0.5 || hit.length >= 4) return { verdict: "correct", feedback: `Correct! The answer is: ${answer}.` };
+    if (ratio >= 0.25 || hit.length >= 2) return { verdict: "partial", feedback: `You're partly right. The full answer is: ${answer}.` };
+    return { verdict: "wrong", feedback: `Not quite. The answer is: ${answer}.` };
+  }
+
+  /* ----- "why?" — find the line in the notes that explains the answer ----- */
+  const allSentences = docs => sentences(docs.map(d => d.text).join("\n\n"));
+  function explain(q, sents) {
+    if (q.type !== "mc") return q.source && q.source !== q.answer ? q.source : null;
+    const ans = q.choices[q.answer].replace(/\s+[-–(].*$/, "").replace(/[.\s]+$/, "");   // drop "- Article 249" etc.
+    const fromNotes = explainFromNotes(q, ans, sents);
+    if (fromNotes) return fromNotes;
+    const stem = q.question.trim();
+    const extra = q.detail && q.detail.length > q.choices[q.answer].length + 2 ? stripEnd(q.detail) : "";
+    // "All are sources of Criminal Law except?" → the answer is the exception
+    if (/\bexcept\s*[?.]?\s*$/i.test(stem)) {
+      const base = stripEnd(stem.replace(/[\s,]*except\s*[?.]?\s*$/i, ""))
+        .replace(/^(all|the following|among the following)\s+(are|is)\s*(considered\s+as\s+)?(the\s+)?/i, "")
+        .replace(/\s+(are|is)\s+the\s+following$/i, "");
+      const odd = `${ans} is the odd one out${extra ? ` (${extra})` : ""}.`;
+      return wc(base) > 10 ? `${odd} All the other choices fit, that one doesn't.`
+                           : `${odd} All the other choices are ${base.charAt(0).toLowerCase()}${base.slice(1)}.`;
+    }
+    // definition-style stem: "Is that branch of public law which…" → "Criminal Law is that branch of public law which…"
+    const def = stem.match(/(?:^|[.:]\s+)((?:it\s+)?(?:is|are|refers to)\s+(?:that|the|a|an|those|these|when|where|what)\b.*)$/i);
+    if (def) return `${ans} ${def[1].replace(/^it\s+/i, "").replace(/^\w/, c => c.toLowerCase())}.`;
+    return extra || null;
+  }
+  function explainFromNotes(q, ans, sents) {
+    const want = keyWords(ans);
+    if (!want.length) return null;
+    const qWords = keyWords(q.question);
+    let best = null, bestScore = 0;
+    for (const s of sents) {
+      if (wc(s) > 50) continue;
+      const got = keyWords(s);
+      const hitA = want.filter(k => got.includes(k)).length / want.length;
+      if (hitA < 0.99 && !(want.length > 2 && hitA >= 0.66)) continue;
+      const hitQ = qWords.length ? qWords.filter(k => got.includes(k)).length / qWords.length : 0;
+      if (hitQ < 0.35) continue;                                   // must really relate to the question
+      const sc = hitA * 2 + hitQ * 4 - wc(s) / 100;
+      if (sc > bestScore) { bestScore = sc; best = s; }
+    }
+    return best;
+  }
+
+  return { generate, grade, parsePptx, letterName, explain, allSentences };
+})();
+if (typeof module !== "undefined") module.exports = Engine;
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch {} },
+};
+
+let docs = [], questions = [], idx = 0, score = 0, history = [], answering = false;
+
+/* ---------- Files ---------- */
+async function readFile(file) {
+  const ext = file.name.split(".").pop().toLowerCase();
+  if (ext === "pdf") {
+    const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+    let out = "";
+    for (let p = 1; p <= pdf.numPages; p++) {
+      const c = await (await pdf.getPage(p)).getTextContent();
+      out += c.items.map(i => i.str + (i.hasEOL ? "\n" : "")).join("") + "\n\n";
+    }
+    return out;
+  }
+  if (ext === "pptx") {
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    const slides = Object.keys(zip.files).filter(n => /^ppt\/slides\/slide\d+\.xml$/.test(n))
+      .sort((a, b) => +a.match(/\d+/)[0] - +b.match(/\d+/)[0]);
+    const xmls = await Promise.all(slides.map(n => zip.file(n).async("string")));
+    return Engine.parsePptx(xmls);
+  }
+  if (ext === "ppt") throw new Error("old .ppt format. Open it in PowerPoint and Save As .pptx");
+  if (ext === "docx") return { text: (await mammoth.extractRawText({ arrayBuffer: await file.arrayBuffer() })).value };
+  return { text: await file.text() };
+}
+
+async function addFiles(files) {
+  $("setupMsg").classList.add("hidden");
+  showLoading("Reading your files…");
+  for (const f of files) {
+    try {
+      const r = await readFile(f);
+      const text = (r.text || "").trim(), mcqs = r.mcqs || [];
+      if (text.length < 40 && !mcqs.length) throw new Error("no readable text found (scanned PDFs aren't supported)");
+      docs.push({ name: f.name, text, mcqs });
+    } catch (e) { setupError(`Couldn't read ${f.name}: ${e.message}`); }
+  }
+  hideLoading();
+  renderFiles();
+}
+
+/* ---------- Remember files between visits (IndexedDB, stays on this computer) ---------- */
+const Saved = {
+  db() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open("talking-quiz", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("files");
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  },
+  async save() {
+    try {
+      const db = await this.db();
+      const tx = db.transaction("files", "readwrite");
+      tx.objectStore("files").put(docs, "docs");
+      await new Promise(r => tx.oncomplete = tx.onerror = r);
+    } catch {}
+  },
+  async load() {
+    try {
+      const db = await this.db();
+      return await new Promise(res => {
+        const r = db.transaction("files").objectStore("files").get("docs");
+        r.onsuccess = () => res(r.result || []); r.onerror = () => res([]);
+      });
+    } catch { return []; }
+  },
+};
+Saved.load().then(saved => {
+  if (!saved.length || docs.length) return;
+  docs = saved;
+  renderFiles(false);
+});
+
+function renderFiles(persist = true) {
+  if (persist) Saved.save();
+  $("fileList").innerHTML = docs.map((d, i) =>
+    `<li class="flex justify-between items-center bg-[#0f1424] rounded-lg px-3 py-2">
+      <span>📄 ${esc(d.name)} <span class="text-xs text-[#9aa0b4]">· ${d.text.split(/\s+/).length.toLocaleString()} words${d.mcqs.length ? ` · ${d.mcqs.length} multiple-choice questions` : ""}</span></span>
+      <button data-i="${i}" class="rm text-xs text-[#9aa0b4] hover:text-[#e8a0a0]">remove</button></li>`).join("");
+  document.querySelectorAll(".rm").forEach(b => b.onclick = () => { docs.splice(+b.dataset.i, 1); renderFiles(); });
+  $("startBtn").disabled = docs.length === 0;
+}
+
+const drop = $("drop");
+$("fileInput").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
+["dragover","dragenter"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", e => addFiles([...e.dataTransfer.files]));
+
+/* ---------- Settings ---------- */
+$("rate").value = store.get("tq_rate") || 1;
+const showRate = () => $("rateVal").textContent = `${(+$("rate").value).toFixed(2)}×`;
+$("rate").oninput = () => { store.set("tq_rate", $("rate").value); showRate(); };
+showRate();
+// Rank voices so the most human-sounding one is picked by default
+const NOVELTY = /albert|bad news|bahh|bells|boing|bubbles|cellos|good news|jester|organ|superstar|trinoids|whisper|wobble|zarvox|fred|junior|ralph|grandma|grandpa|rocko|shelley|flo|eddy|reed|sandy/i;
+function voiceScore(v) {
+  let s = 0;
+  if (/premium/i.test(v.name)) s += 100;
+  if (/enhanced/i.test(v.name)) s += 80;
+  if (/natural|neural|online/i.test(v.name)) s += 70;
+  if (/^google (us|uk) english/i.test(v.name)) s += 50;
+  if (/^(samantha|ava|zoe|allison|susan|evan|nathan|karen|moira|tessa|serena|daniel)/i.test(v.name)) s += 30;
+  if (/en[-_]US/i.test(v.lang)) s += 5;
+  if (NOVELTY.test(v.name)) s -= 200;
+  return s;
+}
+const NATURAL = 70; // score at which a voice sounds human (Premium / Enhanced / Natural)
+function loadVoices() {
+  const voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith("en")).sort((a, b) => voiceScore(b) - voiceScore(a));
+  if (!voices.length) return;
+  const savedName = store.get("tq_voice");
+  const saved = voices.find(v => v.name === savedName);
+  // if a natural voice has been installed since, switch to it automatically
+  const chosen = saved && !(voiceScore(saved) < NATURAL && voiceScore(voices[0]) >= NATURAL) ? saved : voices[0];
+  $("voice").innerHTML = voices.map(v => `<option value="${esc(v.name)}" ${v === chosen ? "selected" : ""}>${voiceScore(v) >= NATURAL ? "★ " : ""}${esc(v.name)} (${v.lang})</option>`).join("");
+  $("voiceWarn").classList.toggle("hidden", voiceScore(voices[0]) >= NATURAL);
+}
+$("testVoice").onclick = async () => {
+  await sfx("start");
+  await speak(`{up}${P("start")} | {ask}Is it A, felony... | {ask}or B, offense?`);
+  await sfx("correct"); await speak(`{happy}${P("correct")}`);
+  await sfx("wrong"); await speak(`{soft}${P("wrong")}`);
+};
+$("tone").value = store.get("tq_tone3") || "direct";
+$("tone").onchange = () => { store.set("tq_tone3", $("tone").value); $("testVoice").click(); };
+$("readQ").checked = store.get("tq_readq") === "on";
+$("readQ").onchange = () => store.set("tq_readq", $("readQ").checked ? "on" : "off");
+$("sfx").checked = store.get("tq_sfx") !== "off";
+$("sfx").onchange = () => store.set("tq_sfx", $("sfx").checked ? "on" : "off");
+speechSynthesis.onvoiceschanged = loadVoices; loadVoices();
+$("voice").onchange = () => store.set("tq_voice", $("voice").value);
+
+/* ---------- Speech ---------- */
+// "|" in the text = a short natural pause. Speaking in small pieces also avoids
+// Chrome cutting off long speech.
+let speakId = 0;
+async function speak(text) {
+  const id = ++speakId;
+  speechSynthesis.cancel();
+  const parts = text.replace(/_{3,}/g, " blank ").split("|").map(s => s.trim()).filter(Boolean);
+  for (let part of parts) {
+    if (id !== speakId) return;               // something newer started talking
+    let mood = "flat";
+    part = part.replace(/^\{(\w+)\}\s*/, (_, m) => { mood = m; return ""; });
+    if (!part) continue;
+    await new Promise(resolve => {
+      const u = new SpeechSynthesisUtterance(part);
+      const v = speechSynthesis.getVoices().find(v => v.name === $("voice").value);
+      if (v) u.voice = v;
+      const t = voiceFor(mood);
+      u.pitch = t.pitch; u.rate = t.rate;
+      u.onend = u.onerror = resolve;
+      speechSynthesis.speak(u);
+    });
+    if (id === speakId && part !== parts[parts.length - 1]) await new Promise(r => setTimeout(r, 120));
+  }
+}
+function hush() { speakId++; speechSynthesis.cancel(); }
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false;
+function listen() {
+  if (!SR) { $("micStatus").textContent = "Voice input isn't supported in this browser. Please type, or use Chrome."; return; }
+  if (listening || answering) return;
+  hush();
+  rec = new SR();
+  rec.lang = "en-US"; rec.interimResults = true; rec.continuous = false;
+  let finalText = "";
+  rec.onstart = () => { listening = true; $("micBtn").classList.add("pulse"); $("micStatus").textContent = "Listening…"; $("heard").textContent = ""; };
+  rec.onresult = e => {
+    let interim = "";
+    for (const r of e.results) r.isFinal ? (finalText = r[0].transcript) : (interim += r[0].transcript);
+    $("heard").textContent = finalText || interim;
+  };
+  rec.onerror = e => { if (e.error === "no-speech" || e.error === "aborted") return; $("micStatus").textContent = e.error === "not-allowed" ? "Microphone blocked. Allow mic access in your browser." : "Didn't catch that. Tap the mic to try again."; };
+  rec.onend = () => {
+    listening = false; $("micBtn").classList.remove("pulse");
+    const said = (finalText || $("heard").textContent).trim();
+    if (said) handleAnswer(said);
+    // reading the question yourself takes a while — keep listening quietly until you answer
+    else if (!$("readQ").checked && $("autoListen").checked && !answering && !$("quiz").classList.contains("hidden")
+             && $("feedback").classList.contains("hidden") && $("micStatus").textContent === "Listening…")
+      setTimeout(() => { if (!answering && !listening && $("feedback").classList.contains("hidden")) listen(); }, 250);
+    else if ($("micStatus").textContent === "Listening…") $("micStatus").textContent = "Didn't hear anything. Tap the mic to answer.";
+  };
+  rec.start();
+}
+function stopListening() { if (rec && listening) rec.abort(); }
+
+/* ---------- Quiz flow ---------- */
+const TYPE_LABEL = { mc: "Multiple choice", qa: "Question", what: "Question", tf: "True or false", cloze: "Fill in the blank" };
+const L = i => Engine.letterName(i);
+/* ---------- Conversational wording + tone ---------- */
+const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+const soft = s => String(s).replace(/[.\s]+$/, "");
+let streak = 0;
+
+// Each personality has its own words. Missing keys fall back to "friendly".
+const PHRASES = {
+  friendly: {
+    start: ["Alright, let's do this!", "Okay, let's get started.", "Ready? Here we go!", "Let's see what you remember."],
+    first: ["First one.", "First question.", "Here's the first one."],
+    next: ["Next one.", "Okay, next.", "Here's another one.", "Alright.", "Moving on.", "Okay, try this one."],
+    last: ["Last one!", "Okay, final question.", "And the last one."],
+    half: s => [`Halfway there! You've got ${s} so far.`, `We're halfway. ${s} points so far, nice.`],
+    correct: ["Yep, that's it!", "Correct!", "Nice one!", "You got it!", "That's right!", "Exactly!", "Spot on!"],
+    partial: ["You're on the right track.", "Close! You've got part of it.", "Almost there."],
+    wrong: ["Hmm, not quite.", "Ooh, close, but no.", "Not this time.", "Nope, good try though."],
+    skip: ["No worries!", "That's okay.", "All good."],
+    streak3: ["That's three in a row!"], streak5: ["Five straight. You're on fire!"],
+    broke: ["Streak's over, but you're doing great."],
+    retry: ["Sorry, I didn't catch that.", "Say that again?", "Hmm, one more time?"],
+    high: ["Amazing work. You really know this."], mid: ["Just a few to brush up on."],
+    low: ["That's okay, that's what practice is for. Want to try the ones you missed?"],
+  },
+  calm: {
+    start: ["Let's begin.", "Take your time with these.", "Alright. Let's start whenever you're ready."],
+    first: ["Here's the first question."],
+    next: ["Next question.", "Let's continue.", "Here's the next one.", "Okay."],
+    last: ["Here's the last question."],
+    half: s => [`We're halfway through. You have ${s} so far.`],
+    correct: ["That's correct.", "Well done.", "Good. That's right.", "Yes, correct."],
+    partial: ["You're partly right.", "That's part of it."],
+    wrong: ["Not quite.", "That's not it, but that's okay.", "Not this time."],
+    skip: ["That's alright.", "No problem."],
+    streak3: ["Three correct in a row. Well done."], streak5: ["Five in a row. Excellent."],
+    broke: ["You're still doing well."],
+    retry: ["I didn't quite hear that.", "Could you say that again?"],
+    high: ["Excellent work. You know this material well."], mid: ["A little more review and you'll have it."],
+    low: ["That's fine. Let's go over the ones you missed."],
+  },
+  hype: {
+    start: ["Let's go! You've got this!", "Okay! Game time!", "Alright, let's crush this!"],
+    first: ["Question one!", "First one, here it comes!"],
+    next: ["Next one, let's go!", "Keep it rolling!", "Okay, okay, next!", "Here comes another!"],
+    last: ["Final question, finish strong!", "Last one! Bring it home!"],
+    half: s => [`Halfway! ${s} points already, let's keep going!`],
+    correct: ["Yes! Nailed it!", "Boom! That's right!", "Let's go!", "Too easy!", "That's what I'm talking about!"],
+    partial: ["Ooh, so close! You got part of it!", "Almost! Half credit!"],
+    wrong: ["Ahh, so close!", "Nope! Shake it off.", "Oof, not that one!"],
+    skip: ["All good, we'll get it next time!", "No stress!"],
+    streak3: ["Three in a row! You're unstoppable!"], streak5: ["Five straight! You're on fire!"],
+    broke: ["Streak's done, but you're still crushing it!"],
+    retry: ["Whoa, didn't catch that!", "Say it again!"],
+    high: ["Incredible! You're a legend!"], mid: ["Solid! A little more and you're unstoppable!"],
+    low: ["Hey, that's how we learn! Let's run back the ones you missed!"],
+  },
+  cartoon: {
+    start: ["Hiii! Ready to play? Let's gooo!", "Yay, quiz time! Hehe!", "Ooh ooh! Let's start!"],
+    first: ["Here's the first one!", "Question number one!"],
+    next: ["Ooh, next one!", "Okie dokie, next!", "Boop! Another one!", "Here comes another!", "Hmm, try this one!"],
+    last: ["Last one! You can do it!", "Final question! Eek!"],
+    half: s => [`Wheee, halfway! You have ${s} points!`],
+    correct: ["Yaaay! You got it!", "Woohoo! That's right!", "Yippee!", "Ding ding ding! Correct!", "Hooray! So smart!", "Yesss! Great job!"],
+    partial: ["Ooh, almost! You got a little bit!", "So close! Half a point!"],
+    wrong: ["Oopsie! Not quite.", "Uh oh! That's not it.", "Aww, nope!", "Whoops! Nice try though!"],
+    skip: ["That's okay! I'll tell you!", "No worries, buddy!"],
+    streak3: ["Three in a row! You're a superstar!"], streak5: ["Five in a row! Wowie!"],
+    broke: ["Aww, streak's over, but you're still awesome!"],
+    retry: ["Huh? I didn't hear that!", "Say it again, pretty please!"],
+    high: ["Wowie! You're a genius!"], mid: ["Yay! Great job, buddy!"],
+    low: ["Aww, that's okay! Let's practice the ones you missed!"],
+  },
+};
+// conversation lines (after an answer, "why?", pauses…)
+Object.assign(PHRASES.friendly, {
+  follow: ["Ready for the next one?", "Shall we keep going?", "Next one?", "Want to keep going?"],
+  hint: ["By the way, say 'why' if you want me to explain, or 'next' to keep going."],
+  explainIntro: ["Sure! Your notes say:", "Okay, so, from your notes:", "Good question! Your notes say:"],
+  noExplain: ["Hmm, your notes don't say much more about that one."],
+  pause: ["Okay, let's take a break. Say 'next' or tap the mic when you're ready."],
+  think: ["Hmm, let me see...", "Okay, let's check...", "Ooh, okay..."],
+  scoreLine: (s, t) => [`You've got ${s} out of ${t} so far.`, `So far, ${s} out of ${t}. Nice.`],
+  hi: n => [`Hi ${n}!`, `Hey ${n}!`],
+});
+Object.assign(PHRASES.calm, {
+  follow: ["Shall we continue?", "Ready to continue?"],
+  hint: ["You can say 'why' for an explanation, or 'next' to continue."],
+  explainIntro: ["Here's what your notes say."], think: ["Let's see.", "Alright."],
+  pause: ["Of course. Take your time. Say 'next' when you're ready."],
+  scoreLine: (s, t) => [`You have ${s} out of ${t} so far.`], hi: n => [`Hello, ${n}.`],
+});
+Object.assign(PHRASES.hype, {
+  follow: ["Ready? Let's keep it moving!", "Next one? Let's go!"],
+  explainIntro: ["Okay, check this out!", "Here's the deal!"], think: ["Ooh, let's see!", "Okay, okay..."],
+  scoreLine: (s, t) => [`${s} out of ${t}! Let's keep stacking!`], hi: n => [`What's up, ${n}!`],
+});
+Object.assign(PHRASES.cartoon, {
+  follow: ["Ready for more?", "Wanna keep going?", "Next one? Hehe!", "Shall we play another?"],
+  hint: ["Psst! Say 'why' and I'll explain, or 'next' to keep playing!"],
+  explainIntro: ["Ooh, okay! Your notes say:", "Lemme explain!", "Ooh, good question! Your notes say:"],
+  noExplain: ["Hmm, my notes don't say more about that one!"],
+  pause: ["Okie! Break time! Say 'next' when you're ready!"],
+  think: ["Hmm, lemme see...", "Ooh, let's check...", "Hmmm..."],
+  scoreLine: (s, t) => [`Ooh! You have ${s} out of ${t} so far!`], hi: n => [`Hiii ${n}!`, `Yay, it's ${n}!`],
+});
+PHRASES.direct = {
+  start: ["Okay, let's go.", "Alright, let's start."], first: ["First one."], next: ["Next one.", "Okay, next.", "Alright."], last: ["Last one."],
+  half: s => [`Halfway there. You've got ${s} so far.`],
+  correct: ["Correct."], wrong: ["Wrong."], partial: ["Partly right."], skip: [""],
+  streak3: [""], streak5: [""], broke: [""],
+  retry: ["Sorry, I didn't catch that."], think: [""], follow: ["Next one?"], hint: [""],
+  explainIntro: ["So,"], noExplain: ["Your notes don't really explain that one."],
+  pause: ["Sure, take a break. Say 'next' when you're ready."], scoreLine: (s, t) => [`You've got ${s} out of ${t} so far.`], hi: n => [`Hey ${n}.`],
+  high: ["Really solid."], mid: ["Nice. Just go over the ones you missed."],
+  low: ["Go over the ones you missed and try again."],
+};
+const isDirect = () => $("tone").value === "direct";
+const myName = () => ($("name").value || "").trim();
+
+// voice settings per personality: base pitch/rate, and how much the mood swings
+const TONES = {
+  friendly: { pitch: 1.0, rate: 1.0, swing: 1 },
+  calm:     { pitch: 0.93, rate: 0.9, swing: 0.5 },
+  hype:     { pitch: 1.08, rate: 1.1, swing: 1.6 },
+  cartoon:  { pitch: 1.75, rate: 1.12, swing: 1.8 },   // squeaky, bouncy
+  direct:   { pitch: 1.0, rate: 1.0, swing: 0.8 },     // normal person, a little lift when you're right
+};
+
+/* ---------- Cute sound effects (generated, no files needed) ---------- */
+let audioCtx = null;
+const SFX = {
+  //        [frequency Hz, start sec, length sec, slide-to Hz?]
+  correct: [[784, 0, .1], [1047, .09, .1], [1568, .18, .22]],
+  wrong:   [[440, 0, .22, 370], [349, .24, .4, 262]],
+  boop:    [[900, 0, .08, 1400]],
+  start:   [[523, 0, .1], [659, .1, .1], [784, .2, .1], [1047, .3, .25]],
+  fanfare: [[523, 0, .12], [659, .12, .12], [784, .24, .12], [1047, .36, .18], [784, .56, .1], [1047, .66, .4]],
+  streak:  [[1047, 0, .07], [1319, .07, .07], [1568, .14, .07], [2093, .21, .2]],
+};
+function sfx(name) {
+  if (!$("sfx").checked || !SFX[name]) return Promise.resolve();
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = audioCtx.currentTime + 0.02;
+    let end = 0;
+    for (const [f, start, len, slide] of SFX[name]) {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = name === "wrong" ? "square" : "triangle";
+      o.frequency.setValueAtTime(f, t0 + start);
+      if (slide) o.frequency.exponentialRampToValueAtTime(slide, t0 + start + len);
+      g.gain.setValueAtTime(0.0001, t0 + start);
+      g.gain.exponentialRampToValueAtTime(name === "wrong" ? 0.07 : 0.18, t0 + start + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + start + len);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t0 + start); o.stop(t0 + start + len + 0.05);
+      end = Math.max(end, start + len);
+    }
+    return new Promise(r => setTimeout(r, end * 1000 + 120));
+  } catch { return Promise.resolve(); }
+}
+// mood → [pitch change, rate change]
+const MOODS = { happy: [0.14, 0.05], soft: [-0.08, -0.08], up: [0.06, 0.02], ask: [0.05, 0], flat: [0, 0] };
+function voiceFor(mood) {
+  const t = TONES[$("tone").value] || TONES.friendly;
+  const [dp, dr] = MOODS[mood] || MOODS.flat;
+  const jitter = (Math.random() - 0.5) * 0.06;                   // small natural variation
+  return {
+    pitch: Math.min(2, Math.max(0.5, t.pitch + dp * t.swing + jitter)),
+    rate: Math.min(2, Math.max(0.5, +$("rate").value * t.rate * (1 + dr * t.swing))),
+  };
+}
+const P = (key, ...args) => {
+  const set = PHRASES[$("tone").value] || PHRASES.friendly;
+  const v = set[key] ?? PHRASES.friendly[key];
+  return pick(typeof v === "function" ? v(...args) : v);
+};
+
+// "{mood}" at the start of a piece sets its tone; "|" = a pause
+const Talk = {
+  intro(i, total) {
+    if (i === 0) {
+      const start = myName() ? `${P("hi", myName())} ${P("start").replace(/^(Hi+|Hey|Hello)[^!.]*[!.]\s*/i, "")}` : P("start");
+      return `{up}${start.trim()} | {flat}${P("first")}`;
+    }
+    if (i === total - 1) return `{up}${P("last")}`;
+    if (i === Math.floor(total / 2) && total >= 8) return `{up}${P("half", score)} | {flat}${P("next")}`;
+    return `{flat}${P("next")}`;
+  },
+  question(q) {
+    if (q.type === "mc") {
+      const c = q.choices.map((t, i) => `${L(i)}, ${soft(t)}`);
+      const last = c.pop();
+      // slide stems like "Is that branch of law which…" → "Which one is that branch of law which…?"
+      let stem = q.question.trim();
+      if (/^(is|are)\s+(that|the|a|an|those|these|this|when|where)\b/i.test(stem) && !/\?$/.test(stem))
+        stem = `Which one ${stem.charAt(0).toLowerCase()}${stem.slice(1).replace(/[.\s]+$/, "")}?`;
+      return `{flat}${stem} | {ask}Is it ${c.join("... | {ask}")}... | {ask}or ${last}?`;
+    }
+    if (q.type === "tf") return `{ask}True or false? | {flat}${q.question.replace(/^True or false:\s*/i, "")}`;
+    if (q.type === "cloze") return `{flat}Fill in the blank. | {flat}${q.question}`;
+    return `{flat}${q.question}`;
+  },
+  // repeat the student's pick back before revealing, like a person would
+  // the answer + why, for the screen and for "straight to the point" speech
+  why(q) {
+    // true/false and "what is" answers already contain the full statement
+    if (q.type === "tf" || q.type === "what" || q.type === "qa") return "";
+    const ex = Engine.explain(q, sentIndex);
+    return ex && soft(ex).toLowerCase() !== soft(answerText(q)).toLowerCase() ? soft(ex) : "";
+  },
+  // Chill English friend: casual, plain, no forced jokes, ONE continuous sentence (no "|" pauses)
+  direct(q, verdict, pickedIdx) {
+    const A = q.type === "mc" ? soft(q.choices[q.answer]) : soft(answerText(q));   // say the answer as a word
+    const fill = s => s.replace(/\{A\}/g, A);
+    let line;
+    if (q.type === "tf") {
+      const fix = q.answer ? "" : ` It should be: ${soft(q.source)}.`;
+      line = verdict === "correct" ? (q.answer ? pick(["Yeah, that's true.", "Yep, it's true."]) : pick(["Right, it's false.", "Yep, that's false."]) + fix)
+        : verdict === "skip" ? (q.answer ? "It's true." : "It's false." + fix)
+        : (q.answer ? pick(["Nah, that one's true.", "Actually, it's true."]) : pick(["Nah, it's false.", "Actually, that's false."]) + fix);
+    } else if (verdict === "correct") {
+      line = fill(pick(["Yeah, it's {A}.", "Yep, {A}.", "That's right, it's {A}.", "Yup, {A}.", "Correct, it's {A}."]));
+    } else if (verdict === "partial") {
+      line = fill(pick(["Kind of. The full answer is {A}.", "Partly. It's {A}."]));
+    } else if (verdict === "skip") {
+      line = fill(pick(["It's {A}.", "That one's {A}."]));
+    } else {
+      line = fill(pick(["Nah, it's {A}.", "Not this one, it's {A}.", "No, it's actually {A}.", "Close, but it's {A}."]));
+    }
+    // "Felony is an act…" → "That's an act…", so it doesn't repeat the answer like a robot
+    let why = Talk.why(q);
+    if (why) {
+      const low = why.toLowerCase(), a = A.toLowerCase();
+      if (low.startsWith(a + " is ")) why = "That's " + why.slice(a.length + 4).replace(/^that\s+/i, "the ");
+      else if (low.startsWith(a + " are ")) why = "Those are " + why.slice(a.length + 5);
+      else if (Math.random() < 0.3) why = pick(["Basically, ", "Remember, "]) + why;
+    }
+    let extra = "";
+    if (verdict === "correct" && (streak === 3 || streak === 5)) extra = ` That's ${streak === 3 ? "three" : "five"} in a row.`;
+    const mood = verdict === "correct" ? "{up}" : "{flat}";
+    return `${mood}${line}${why ? ` ${why}.` : ""}${extra}`.replace(/\s+/g, " ");
+  },
+  echo(q, pickedIdx) {
+    if (isDirect()) return "";
+    if (q.type !== "mc" || pickedIdx == null || pickedIdx < 0 || Math.random() > 0.45) return "";
+    return `{ask}${L(pickedIdx)}, ${soft(q.choices[pickedIdx])}? | {flat}${P("think")}`;
+  },
+  explain(q, sents) {
+    const ex = Engine.explain(q, sents);
+    const ans = soft(answerText(q));
+    return ex ? `{up}${P("explainIntro")} | {flat}${soft(ex)}.` : `{soft}${P("noExplain")} | {flat}Just remember: ${ans}.`;
+  },
+  follow(first) { return `{ask}${P("follow")}` + (first ? ` | {flat}${P("hint")}` : ""); },
+  feedback(q, verdict, pickedIdx, echoed) {
+    const ans = soft(answerText(q));
+    if (isDirect()) { if (verdict === "correct") streak++; else streak = 0; return Talk.direct(q, verdict, pickedIdx); }
+    if (verdict === "correct") {
+      streak++;
+      let s = `{happy}${P("correct")}`;
+      if (myName() && Math.random() < 0.4) s = s.replace(/([!.])$/, `, ${myName()}$1`);
+      if (q.type === "mc") s += pick([` | {flat}It's ${ans}.`, ""]);
+      else if (q.type === "what" || q.type === "qa") s += ` | {flat}The full answer is: ${ans}.`;
+      else if (q.type === "tf" && !q.answer) s += ` | {flat}The right version is: ${soft(q.source)}.`;
+      if (streak === 3) s += ` | {happy}${P("streak3")}`;
+      else if (streak === 5) s += ` | {happy}${P("streak5")}`;
+      return s;
+    }
+    const hadStreak = streak >= 3;
+    streak = 0;
+    if (verdict === "partial") return `{soft}${P("partial")} | {flat}The full answer is: ${ans}.`;
+    if (verdict === "skip") return `{soft}${P("skip")} | {flat}The answer is ${ans}.`;
+    let s = `{soft}${P("wrong")}`;
+    if (q.type === "mc") s += echoed ? ` | {flat}It's actually ${ans}.` : ` | {flat}You said ${L(pickedIdx)}, but the answer is ${ans}.`;
+    else if (q.type === "tf") s += q.answer ? " | {flat}That one's actually true." : ` | {flat}That one's false. It should be: ${soft(q.source)}.`;
+    else s += ` | {flat}The answer is ${ans}.`;
+    if (hadStreak) s += ` | {up}${P("broke")}`;
+    return s;
+  },
+  retry(q) {
+    if (isDirect()) return `{ask}${pick(["Sorry, I didn't catch that.", "Hmm?", "Sorry, say that again?"])} ${q.type === "mc" ? "Which letter?" : q.type === "tf" ? "True or false?" : ""}`;
+    const ask = q.type === "mc" ? "Which letter?" : q.type === "tf" ? "True or false?" : "Try again?";
+    return `{ask}${P("retry")} ${ask}`;
+  },
+  finish(score, total) {
+    const p = total ? score / total : 0;
+    if (isDirect()) return `{up}Done. You got ${score} out of ${total}. ${P(p >= 0.9 ? "high" : p >= 0.6 ? "mid" : "low")}`;
+    if (p >= 0.9) return `{happy}${score} out of ${total}! | {happy}${P("high")}`;
+    if (p >= 0.6) return `{happy}You got ${score} out of ${total}. | {up}${P("mid")}`;
+    return `{soft}You got ${score} out of ${total}. | {soft}${P("low")}`;
+  },
+};
+const spoken = q => Talk.question(q);
+const answerText = q => q.type === "mc" ? `${L(q.answer)}, ${q.detail || q.choices[q.answer]}`
+  : q.type === "tf" ? (q.answer ? "True" : `False. The right version is: ${q.source}`) : q.answer;
+
+function startQuiz() {
+  $("setupMsg").classList.add("hidden");
+  const types = { mc: $("tMC").checked, qa: $("tQA").checked, what: $("tWhat").checked, tf: $("tTF").checked, cloze: $("tCloze").checked };
+  if (!Object.values(types).some(Boolean)) return setupError("Pick at least one question type.");
+  const qs = Engine.generate(docs, +$("numQ").value, types);
+  if (!qs.length) { show("setup"); return setupError("Couldn't build questions of those types from these files. Try turning on more question types."); }
+  if (qs.length < +$("numQ").value) setupError(`Only found ${qs.length} good questions in these files.`);
+  beginQuestions(qs);
+}
+
+let sentIndex = [], lastFeedback = "", followCount = 0;
+function beginQuestions(qs) {
+  questions = qs; idx = 0; score = 0; history = []; streak = 0; followCount = 0;
+  sentIndex = Engine.allSentences(docs);
+  $("score").textContent = 0;
+  show("quiz");
+  askCurrent();
+}
+
+async function askCurrent() {
+  const q = questions[idx];
+  answering = false;
+  $("progress").textContent = `Question ${idx + 1} of ${questions.length}`;
+  $("qType").textContent = TYPE_LABEL[q.type];
+  $("questionText").textContent = q.question;
+  $("tfButtons").classList.toggle("hidden", q.type !== "tf");
+  $("choices").classList.toggle("hidden", q.type !== "mc");
+  $("choices").innerHTML = q.type !== "mc" ? "" : q.choices.map((c, i) =>
+    `<button data-i="${i}" class="choice w-full text-left px-4 py-3 rounded-xl border border-[#2c3552] hover:bg-[#1e2540] transition">
+      <span class="text-[#c9a96e] font-semibold mr-2">${L(i)}.</span>${esc(c)}</button>`).join("");
+  document.querySelectorAll(".choice").forEach(b => b.onclick = () => handleAnswer(L(+b.dataset.i)));
+  $("feedback").classList.add("hidden");
+  $("heard").textContent = ""; $("typed").value = "";
+  $("micStatus").textContent = q.type === "mc" ? "Say the letter (A, B, C…) or the answer" : "Tap the mic and say your answer";
+  await sfx(idx === 0 ? "start" : "boop");
+  if (questions[idx] !== q || answering) return;
+  if ($("readQ").checked) await speak(Talk.intro(idx, questions.length) + " | " + spoken(q));
+  else $("micStatus").textContent = "Read the question, then say your answer";
+  if ($("autoListen").checked && !answering && questions[idx] === q && !$("quiz").classList.contains("hidden")) listen();
+}
+
+async function handleAnswer(said, forceReveal = false) {
+  if (answering) return;
+  const cmd = said.toLowerCase().trim().replace(/[.!?,]/g, "");
+  if (/^(repeat|repeat (that|the question)|say (that|it) again|again|what)$/.test(cmd)) { askCurrent(); return; }
+  const q = questions[idx];
+  const relisten = () => { if ($("autoListen").checked && questions[idx] === q && !answering) listen(); };
+  // little things you can say while a question is open
+  if (q.type === "mc" && /^(read |say )?(the )?(choices|options)( again)?( please)?$/.test(cmd)) {
+    await speak(Talk.question(q).split("|").slice(1).join("|")); return relisten();
+  }
+  if (/^(what'?s my score|whats my score|how am i doing|my score|score)$/.test(cmd)) {
+    await speak(`{up}${P("scoreLine", score, history.length)}`); return relisten();
+  }
+  if (/^(pause|stop|wait|hold on|take a break)$/.test(cmd)) {
+    $("micStatus").textContent = "Paused. Tap the mic when you're ready to answer.";
+    return speak("{soft}Okay! Tap the mic whenever you're ready.");
+  }
+  if (/^(end( the)? quiz|quit|i'?m done|im done|stop the quiz)$/.test(cmd)) return finish();
+
+  let result;
+  if (forceReveal || /^(skip|pass|i don'?t know|i dont know|no idea|next|tell me|show me)$/.test(cmd)) {
+    result = { verdict: "wrong", feedback: Talk.feedback(q, "skip") };
+    said = forceReveal ? "(showed answer)" : said;
+  } else {
+    result = Engine.grade(q, said);
+    if (result.verdict === "retry") {
+      const msg = Talk.retry(q);
+      $("micStatus").textContent = msg.replace(/\{\w+\}/g, "");
+      await speak(msg);
+      return relisten();
+    }
+    result.feedback = "";   // the conversational wording below replaces the grader's plain text
+  }
+  answering = true; stopListening(); hush();
+  $("heard").textContent = said;
+  // sometimes repeat their pick back first ("C, Felony? Hmm, let me see…")
+  const echo = forceReveal || result.feedback ? "" : Talk.echo(q, result.picked);
+  if (!result.feedback) result.feedback = Talk.feedback(q, result.verdict, result.picked, !!echo);
+  if (echo) { await speak(echo); if (questions[idx] !== q) return; }
+  recordResult(q, said, result);
+  await sfx(result.verdict === "correct" ? ((streak === 3 || streak === 5) ? "streak" : "correct") : "wrong");
+  await speak(result.feedback);
+  lastFeedback = result.feedback;
+  // straight-to-the-point: no chit-chat, just move on
+  if (isDirect()) {
+    if ($("handsFree").checked && !stale(q)) {
+      await new Promise(r => setTimeout(r, 900));
+      if (!stale(q)) goNext();
+    }
+    return;
+  }
+  // hands-free: keep chatting — "Ready for the next one?" and listen for why / next / repeat…
+  if ($("handsFree").checked && !stale(q)) {
+    await new Promise(r => setTimeout(r, 250));
+    if (stale(q)) return;
+    await speak(Talk.follow(followCount++ < 1));
+    followLoop(q);
+  }
+}
+
+const stale = q => questions[idx] !== q || $("quiz").classList.contains("hidden") || $("feedback").classList.contains("hidden");
+
+// Listen once and return what was said ("" = silence, null = we cancelled it)
+function hear(status) {
+  return new Promise(resolve => {
+    if (!SR) return resolve("");
+    const r = new SR(); rec = r;
+    r.lang = "en-US"; r.interimResults = true; r.continuous = false;
+    let text = "", aborted = false;
+    r.onstart = () => { listening = true; $("micBtn").classList.add("pulse"); $("micStatus").textContent = status; };
+    r.onresult = e => { text = [...e.results].map(x => x[0].transcript).join(""); $("micStatus").textContent = `“${text}”`; };
+    r.onerror = e => { if (e.error === "aborted") aborted = true; };
+    r.onend = () => { listening = false; $("micBtn").classList.remove("pulse"); resolve(aborted ? null : text.trim()); };
+    try { r.start(); } catch { resolve(""); }
+  });
+}
+
+// After an answer: the student can say why / repeat / score / pause / end — anything else moves on.
+async function followLoop(q) {
+  if (stale(q)) return;
+  const said = await hear("Listening… say “why”, “next”, “repeat” or “pause”");
+  if (said === null || stale(q)) return;
+  const c = said.toLowerCase();
+  if (!c) return goNext();                                    // silence → keep going
+  if (/\b(why|explain|how come|tell me more|what do you mean|reason)\b/.test(c)) await speak(Talk.explain(q, sentIndex));
+  else if (/\b(repeat|again|say that|come again|pardon)\b/.test(c)) await speak(lastFeedback);
+  else if (/\b(score|how am i doing|how many)\b/.test(c)) await speak(`{up}${P("scoreLine", score, history.length)}`);
+  else if (/\b(stop|pause|wait|hold on|break)\b/.test(c)) {
+    await speak(`{soft}${P("pause")}`);
+    $("micStatus").textContent = "Paused. Tap the mic and say “next” when you're ready.";
+    return;
+  }
+  else if (/\b(end|quit|i'?m done|finish)\b/.test(c)) return finish();
+  else return goNext();
+  if (stale(q)) return;
+  await speak(`{ask}${P("follow")}`);
+  followLoop(q);
+}
+
+function recordResult(q, said, result) {
+  const pts = result.verdict === "correct" ? 1 : result.verdict === "partial" ? 0.5 : 0;
+  score += pts;
+  $("score").textContent = score;
+  history.push({ q, said, ...result, pts });
+  const [text, color] = { correct: ["✓ Correct", "#8fd19e"], partial: ["◐ Partly right", "#e6c36a"], wrong: ["✗ Not quite", "#e8a0a0"] }[result.verdict];
+  $("verdict").textContent = text; $("verdict").style.color = color;
+  // on screen: the answer in bold, then why
+  const why = Talk.why(q);
+  $("feedbackText").innerHTML =
+    `<div class="text-lg"><span class="text-[#9aa0b4]">Answer:</span> <b class="text-white">${esc(soft(answerText(q)))}</b></div>` +
+    (why ? `<div class="mt-2 text-[#c8cbd6]"><span class="text-[#9aa0b4]">Why:</span> ${esc(why)}.</div>` : "");
+  $("whyBtn").classList.toggle("hidden", !!why || isDirect());
+  if (q.type === "mc") document.querySelectorAll(".choice").forEach(b => {
+    if (+b.dataset.i === q.answer) b.style.cssText = "border-color:#8fd19e;background:rgba(143,209,158,.12)";
+  });
+  $("overrideBtn").classList.toggle("hidden", result.verdict === "correct" || said === "(showed answer)");
+  $("feedback").classList.remove("hidden");
+  $("micStatus").textContent = "";
+  $("nextBtn").textContent = idx + 1 < questions.length ? "Next question →" : "See results";
+}
+
+$("overrideBtn").onclick = () => {
+  const h = history[history.length - 1];
+  score += 1 - h.pts; h.pts = 1; h.verdict = "correct";
+  $("score").textContent = score;
+  $("verdict").textContent = "✓ Marked correct"; $("verdict").style.color = "#8fd19e";
+  $("overrideBtn").classList.add("hidden");
+};
+function goNext() { hush(); stopListening(); if (++idx < questions.length) askCurrent(); else finish(); }
+$("nextBtn").onclick = goNext;
+$("micBtn").onclick = () => {
+  if (listening) return stopListening();
+  if (!$("feedback").classList.contains("hidden")) return followLoop(questions[idx]);   // talking after an answer
+  listen();
+};
+$("whyBtn").onclick = async () => {
+  const q = questions[idx];
+  stopListening(); hush();
+  await speak(Talk.explain(q, sentIndex));
+  if ($("handsFree").checked && !stale(q)) { await speak(`{ask}${P("follow")}`); followLoop(q); }
+};
+$("name").value = store.get("tq_name") || "";
+$("name").oninput = () => store.set("tq_name", $("name").value.trim());
+$("repeatBtn").onclick = () => speak(spoken(questions[idx]));
+$("revealBtn").onclick = () => handleAnswer("", true);
+document.querySelectorAll(".tf").forEach(b => b.onclick = () => handleAnswer(b.dataset.v));
+$("submitTyped").onclick = () => { const t = $("typed").value.trim(); if (t) handleAnswer(t); };
+$("typed").onkeydown = e => { if (e.key === "Enter") $("submitTyped").click(); };
+$("quitBtn").onclick = () => { hush(); stopListening(); finish(); };
+$("startBtn").onclick = startQuiz;
+$("againBtn").onclick = startQuiz;
+$("homeBtn").onclick = () => show("setup");
+$("retryWrongBtn").onclick = () => {
+  const missed = history.filter(h => h.verdict !== "correct").map(h => h.q);
+  if (!missed.length) return speak("You didn't miss any. Nice work!");
+  beginQuestions(missed.sort(() => Math.random() - 0.5));
+};
+
+function finish() {
+  show("results");
+  $("finalScore").textContent = `You scored ${score} out of ${history.length}.`;
+  $("review").innerHTML = history.map(h => `
+    <li class="bg-[#0f1424] rounded-lg p-3">
+      <div class="font-medium">${h.verdict === "correct" ? "✓" : h.verdict === "partial" ? "◐" : "✗"} ${esc(h.q.question)}</div>
+      <div class="text-[#9aa0b4] mt-1">You said: “${esc(h.said)}”</div>
+      ${h.verdict !== "correct" ? `<div class="text-[#c9a96e] mt-1">Answer: ${esc(answerText(h.q))}</div>` : ""}
+    </li>`).join("");
+  hush();
+  sfx(history.length && score / history.length >= 0.6 ? "fanfare" : "wrong").then(() => speak(Talk.finish(score, history.length)));
+}
+
+/* ---------- Helpers ---------- */
+function show(id) { ["setup", "quiz", "results"].forEach(s => $(s).classList.toggle("hidden", s !== id)); }
+function showLoading(t) { $("loadingText").textContent = t; $("loading").classList.remove("hidden"); }
+function hideLoading() { $("loading").classList.add("hidden"); }
+function setupError(m) { $("setupMsg").textContent = m; $("setupMsg").classList.remove("hidden"); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+</script>
+</body>
+</html>
